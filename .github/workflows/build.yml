@@ -15,13 +15,29 @@ env:
   PLATFORM_TOOLS: platform-tools_r37.0.3-win.zip
   PLATFORM_TOOLS_SHA256: 89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  windows:
+  test:
     runs-on: windows-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
+      - name: Test
+        working-directory: rust
+        run: cargo test --locked
+
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,10 +50,6 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 
-      - name: Test
-        working-directory: rust
-        run: cargo test --locked
-
       - name: Build
         working-directory: rust
         run: cargo build --release --locked
@@ -46,7 +58,7 @@ jobs:
         run: |
           curl -fsSL --retry 3 -o tools.zip "https://dl.google.com/android/repository/$PLATFORM_TOOLS"
           echo "$PLATFORM_TOOLS_SHA256  tools.zip" | sha256sum -c
-          unzip -q tools.zip -d tools
+          python -m zipfile -e tools.zip tools
 
       - name: Collect the files
         run: |
