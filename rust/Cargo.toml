@@ -2,6 +2,8 @@
 name = "posisjonspoofer"
 version = "2.3.0"
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/Ernttimus/Posisjonspoofer"
 
 [[bin]]
 name = "Posisjonspoofer"

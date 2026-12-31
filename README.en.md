@@ -87,6 +87,10 @@ Press **Remote control**, and scan the QR code with a phone on the same Wi-Fi. T
 
 Turn off USB debugging when you are not using the program, and turn Auto Blocker back on if you turned it off.
 
+## Uninstall
+
+Press **Real GPS**, close the program and delete the folder you extracted. Also delete `%LOCALAPPDATA%\iPhone-posisjon`, which holds settings and downloaded files.
+
 ## Build it yourself
 
 Requires [Rust](https://rustup.rs) with the MSVC tools.
@@ -102,7 +106,16 @@ The program ends up in `rust\target\release\Posisjonspoofer.exe`. For Android yo
 ## Privacy
 
 - Place searches are sent to OpenStreetMap (Nominatim), and map images come from OpenStreetMap and Esri.
+- When an iPhone is prepared, a developer image is downloaded from GitHub, and the hardware ID (ECID) of the phone is sent to Apple for approval.
 - The remote control uses a secret link on the local network without encryption. Anyone on the same network who has the link can control the location. Do not use it on open networks.
+
+## Code signing policy
+
+The program is not signed yet. See the [Code signing policy](CODE_SIGNING_POLICY.md) for how signing will work and which services the program contacts.
+
+## License
+
+The code is open source under the [MIT License](LICENSE).
 
 ## Responsible use
 

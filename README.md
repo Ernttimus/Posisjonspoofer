@@ -86,6 +86,10 @@ Trykk **Fjernkontroll**, og skann QR-koden med en telefon på samme Wi-Fi. PC-pr
 
 Slå av USB-feilsøking når du ikke bruker programmet, og slå på Automatisk blokkering igjen hvis du slo den av.
 
+## Avinstaller
+
+Trykk **Ekte GPS**, lukk programmet og slett mappen du pakket ut. Slett også `%LOCALAPPDATA%\iPhone-posisjon`, der innstillinger og nedlastede filer ligger.
+
 ## Bygg selv
 
 Krever [Rust](https://rustup.rs) med MSVC-verktøyene.
@@ -101,7 +105,16 @@ Programmet havner i `rust\target\release\Posisjonspoofer.exe`. For Android treng
 ## Personvern
 
 - Stedssøk sendes til OpenStreetMap (Nominatim), og kartbilder hentes fra OpenStreetMap og Esri.
+- Når en iPhone klargjøres, hentes en utviklerpakke fra GitHub, og telefonens maskinvare-ID (ECID) sendes til Apple for godkjenning.
 - Fjernkontrollen bruker en hemmelig lenke på lokalnettet uten kryptering. Alle som har lenken og er på samme nettverk, kan styre posisjonen. Ikke bruk den på åpne nettverk.
+
+## Code signing policy
+
+Programmet er ikke signert ennå. Se [Code signing policy](CODE_SIGNING_POLICY.md) for hvordan signeringen skal foregå, og hvilke tjenester programmet kontakter.
+
+## Lisens
+
+Koden er åpen under [MIT-lisensen](LICENSE).
 
 ## Ansvarlig bruk
 

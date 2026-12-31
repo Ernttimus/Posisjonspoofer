@@ -1,0 +1,65 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: 1.99.1
+  PLATFORM_TOOLS: platform-tools_r37.0.3-win.zip
+  PLATFORM_TOOLS_SHA256: 89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" rust/Cargo.toml
+
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
+      - name: Test
+        working-directory: rust
+        run: cargo test --locked
+
+      - name: Build
+        working-directory: rust
+        run: cargo build --release --locked
+
+      - name: Get adb from Google
+        run: |
+          curl -fsSL --retry 3 -o tools.zip "https://dl.google.com/android/repository/$PLATFORM_TOOLS"
+          echo "$PLATFORM_TOOLS_SHA256  tools.zip" | sha256sum -c
+          unzip -q tools.zip -d tools
+
+      - name: Collect the files
+        run: |
+          mkdir -p out/Posisjonspoofer/android
+          cp rust/target/release/Posisjonspoofer.exe LICENSE out/Posisjonspoofer/
+          cp README.md "out/Posisjonspoofer/LES MEG.md"
+          cp README.en.md out/Posisjonspoofer/README.md
+          cp tools/platform-tools/{adb.exe,AdbWinApi.dll,AdbWinUsbApi.dll,NOTICE.txt} out/Posisjonspoofer/android/
+          cd rust && python licenses.py ../out/Posisjonspoofer/THIRD-PARTY-LICENSES.txt
+          cd ../out && sha256sum Posisjonspoofer/Posisjonspoofer.exe
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Posisjonspoofer-unsigned
+          path: out/
+          if-no-files-found: error
