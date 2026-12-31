@@ -17,6 +17,17 @@ Windows-program som simulerer GPS-posisjonen på din egen iPhone eller Android-t
 | iPhone | iOS 17.4 eller nyere, og Apples USB-driver på PC-en |
 | Android | Android 12 eller nyere |
 
+### Hva er adb og Apple-driveren?
+
+PC-en trenger et mellomledd for å snakke med telefonen over USB:
+
+| | Brukes til | Følger med? |
+|---|---|---|
+| `adb` | Android. Googles verktøy som sender posisjonen til telefonen. | Ja, i mappen `android`. Lisensen er åpen og tillater deling. |
+| Apples USB-driver | iPhone. Lar Windows kjenne igjen og snakke med telefonen. | Nei. Den er Apples egen og må installeres én gang (se under). |
+
+Du trenger bare det som gjelder din telefon.
+
 ## Slik bruker du programmet
 
 ### 1. Installer
