@@ -2,6 +2,8 @@
 
 Windows-program som simulerer GPS-posisjonen på din egen iPhone eller Android-telefon via USB. Ingen jailbreak, root eller ekstra app på telefonen.
 
+**[Last ned programmet](https://github.com/Ernttimus/Posisjonspoofer/releases/latest)**. Windows kan advare om ukjent utgiver, fordi filen ikke er signert.
+
 - Velg sted i kart eller satellittbilde, søk etter et sted, eller lim inn koordinater eller en Google Maps-lenke
 - Bytt mellom telefonene når flere er koblet til
 - Styr programmet fra telefonen over Wi-Fi (av til du slår det på)
