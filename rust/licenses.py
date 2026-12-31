@@ -14,7 +14,7 @@ while queue:
 
 parts, missing = ["Third-party software in Posisjonspoofer.exe\n"], []
 # Noen biblioteker oppgir MIT uten å legge ved teksten. Da brukes standardteksten.
-mit = "Permission is hereby" + pathlib.Path("../LICENSE").read_text(encoding="utf-8").split("Permission is hereby", 1)[1].strip()
+mit = "Permission is hereby" + pathlib.Path("../LICENSE").read_text(encoding="utf-8").split("Permission is hereby", 1)[1].rstrip()
 leaflet = pathlib.Path("web/leaflet-LICENSE.txt").read_text(encoding="utf-8")
 parts.append(f"{'=' * 78}\nLeaflet\n\n{leaflet}")
 for package in sorted(data["packages"], key=lambda p: (p["name"], p["version"])):
