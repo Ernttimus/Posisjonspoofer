@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<html lang="nb"><head><meta charset="utf-8">
-<title>Posisjon</title>
+<html lang="nb" data-language=""><head><meta charset="utf-8">
+<title>Posisjonspoofer</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="leaflet.css"><link rel="stylesheet" href="app.css">
@@ -8,7 +8,7 @@
 <header><form id="form"><input id="q" type="search" placeholder="Søk etter sted, eller lim inn koordinater" aria-label="Søk" autocomplete="off" enterkeyhint="search">
 <button id="go">Søk</button><button id="remote" type="button">Fjernkontroll</button></form><div id="hits" hidden></div><button id="view" type="button">Satellitt</button></header>
 <div id="map"></div>
-<footer><div class="line"><p id="device">Kobler til …</p><select id="phone" aria-label="Velg telefon" hidden></select><p id="sim"></p></div><p id="hint" class="busy" hidden></p><p id="status" aria-live="polite">&nbsp;</p>
+<footer><div class="line"><p id="device">Kobler til …</p><select id="phone" aria-label="Velg telefon" hidden></select><p id="sim"></p><button id="gear" type="button">Innstillinger</button></div><p id="hint" class="busy" hidden></p><p id="status" aria-live="polite">&nbsp;</p>
 <div class="row"><button id="set" disabled>Sett posisjon</button><button id="reset" disabled>Ekte GPS</button></div></footer>
 <dialog id="panel"><h2>Fjernkontroll</h2><p id="problem" class="error" hidden></p>
 <div id="on" hidden><img id="qr" alt="QR-kode til fjernkontrollen" width="240" height="240">
@@ -16,5 +16,8 @@
 <p>Spør Windows om nettverkstilgang, velger du Tillat for private nettverk. Alle på nettverket som har lenken, kan styre posisjonen. Ikke del den.</p>
 <input id="link" readonly aria-label="Lenke"></div>
 <div class="row"><button id="off" type="button">Slå av</button><button id="close" type="button">Lukk</button></div></dialog>
-<script src="leaflet.js"></script><script src="app.js"></script>
+<dialog id="settings"><h2>Innstillinger</h2>
+<label for="language">Språk</label><select id="language"><option value="en" lang="en">English</option><option value="nb" lang="nb">Norsk</option></select>
+<button id="done" type="button">Lukk</button></dialog>
+<script src="leaflet.js"></script><script src="lang.js"></script><script src="app.js"></script>
 </body></html>

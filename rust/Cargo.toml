@@ -1,10 +1,10 @@
 [package]
-name = "iphone-posisjon"
-version = "2.2.0"
+name = "posisjonspoofer"
+version = "2.3.0"
 edition = "2024"
 
 [[bin]]
-name = "iPhone-posisjon"
+name = "Posisjonspoofer"
 path = "src/main.rs"
 
 [dependencies]

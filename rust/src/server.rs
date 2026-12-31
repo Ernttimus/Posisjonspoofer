@@ -34,10 +34,20 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsa
     img-src 'self' data: https://tile.openstreetmap.org https://server.arcgisonline.com; \
     connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Language {
+    Nb,
+    En,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Config {
     token: String,
     enabled: bool,
+    /// Valgt språk i vinduet. Uten valg brukes engelsk.
+    #[serde(default)]
+    language: Option<Language>,
 }
 
 impl Config {
@@ -46,7 +56,7 @@ impl Config {
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Config>(&bytes).ok())
             .filter(|config| config.token.len() == 32 && config.token.bytes().all(|b| b.is_ascii_hexdigit()))
-            .unwrap_or_else(|| Config { token: net::random_token(), enabled: false })
+            .unwrap_or_else(|| Config { token: net::random_token(), enabled: false, language: None })
     }
 
     fn save(&self) -> std::io::Result<()> {
@@ -152,13 +162,13 @@ impl Shared {
         json!({"enabled": on, "saved": saved, "url": on.then(|| self.remote_url())})
     }
 
-    async fn search(&self, query: String, near: (f64, f64)) -> Result<Vec<(String, f64, f64)>, String> {
+    async fn search(&self, query: String, near: (f64, f64), language: Language) -> Result<Vec<(String, f64, f64)>, String> {
         // OpenStreetMap tillater ett søk i sekundet
         let mut last = self.last_search.lock().await;
         if let Some(last) = *last {
             tokio::time::sleep_until(last + Duration::from_secs(1)).await;
         }
-        let result = tokio::task::spawn_blocking(move || net::search(&query, near)).await;
+        let result = tokio::task::spawn_blocking(move || net::search(&query, near, language == Language::En)).await;
         *last = Some(Instant::now());
         result.unwrap_or_else(|e| Err(e.to_string()))
     }
@@ -206,6 +216,7 @@ struct SearchQuery {
     q: String,
     lat: f64,
     lon: f64,
+    language: Option<Language>,
 }
 
 async fn handle(State(site): State<Site>, request: Request) -> Response {
@@ -245,6 +256,14 @@ async fn handle(State(site): State<Site>, request: Request) -> Response {
                 Err(_) => error(StatusCode::BAD_REQUEST, "Ukjent telefon."),
             };
         }
+        "language" if site.local => {
+            let Ok(language) = serde_json::from_slice::<Language>(&body) else {
+                return error(StatusCode::BAD_REQUEST, "Ukjent språk.");
+            };
+            let mut config = shared.config();
+            config.language = Some(language);
+            return data(json!({"saved": config.save().is_ok()}));
+        }
         "remote/on" if site.local => return data(shared.switch_remote(true).await),
         "remote/off" if site.local => return data(shared.switch_remote(false).await),
         _ => return missing(),
@@ -261,8 +280,18 @@ async fn get(site: &Site, route: &str, uri: &Uri) -> Option<Response> {
     const CSS: &str = "text/css; charset=utf-8";
     const PNG: &str = "image/png";
     let (kind, body): (&str, &'static [u8]) = match route {
-        "" if site.local => ("text/html; charset=utf-8", include_bytes!("../web/window.html")),
+        "" if site.local => {
+            let language = match site.shared.config().language {
+                Some(Language::Nb) => "nb",
+                Some(Language::En) => "en",
+                None => "",
+            };
+            let page = include_str!("../web/window.html")
+                .replacen("data-language=\"\"", &format!("data-language=\"{language}\""), 1);
+            return Some(reply(StatusCode::OK, "text/html; charset=utf-8", page));
+        }
         "" => ("text/html; charset=utf-8", include_bytes!("../web/remote.html")),
+        "lang.js" => (JS, include_bytes!("../web/lang.js")),
         "app.js" => (JS, include_bytes!("../web/app.js")),
         "app.css" => (CSS, include_bytes!("../web/app.css")),
         "leaflet.js" => (JS, include_bytes!("../web/leaflet.js")),
@@ -279,11 +308,11 @@ async fn get(site: &Site, route: &str, uri: &Uri) -> Option<Response> {
         }
         "search" => {
             let query = Query::<SearchQuery>::try_from_uri(uri).ok();
-            let valid = query.and_then(|Query(s)| Some((s.q, Point { lat: s.lat, lon: s.lon }.check()?)));
-            let Some((text, near)) = valid else {
+            let valid = query.and_then(|Query(s)| Some((s.q, Point { lat: s.lat, lon: s.lon }.check()?, s.language.unwrap_or(Language::Nb))));
+            let Some((text, near, language)) = valid else {
                 return Some(error(StatusCode::BAD_REQUEST, "Ugyldig søk."));
             };
-            return Some(match site.shared.search(text.chars().take(200).collect(), near).await {
+            return Some(match site.shared.search(text.chars().take(200).collect(), near, language).await {
                 Ok(hits) => data(hits),
                 Err(_) => error(StatusCode::BAD_GATEWAY, "Søket feilet. Sjekk at PC-en har internett."),
             });
@@ -304,7 +333,7 @@ mod tests {
         let shared = Shared {
             app,
             local_token: TOKEN.into(),
-            config: Mutex::new(Config { token: TOKEN.into(), enabled }),
+            config: Mutex::new(Config { token: TOKEN.into(), enabled, language: None }),
             listener: Default::default(),
             last_search: Default::default(),
         };
@@ -336,9 +365,27 @@ mod tests {
     #[tokio::test]
     async fn only_the_window_can_manage_the_remote() {
         let (site, _commands) = site(false, true);
-        for (method, route) in [("POST", "remote/on"), ("POST", "remote/off"), ("GET", "qr.svg"), ("PUT", "set")] {
+        for (method, route) in [("POST", "remote/on"), ("POST", "remote/off"), ("POST", "language"), ("GET", "qr.svg"), ("PUT", "set")] {
             assert_eq!(status(&site, method, &format!("/{TOKEN}/{route}"), "{}").await, 404, "{route}");
         }
+    }
+
+    #[tokio::test]
+    async fn window_opens_in_the_chosen_language() {
+        let (site, _commands) = site(true, false);
+        for (choice, expected) in [(None, ""), (Some(Language::En), "en"), (Some(Language::Nb), "nb")] {
+            site.shared.config().language = choice;
+            let request = Request::builder().uri(format!("/{TOKEN}/")).body(Body::empty()).unwrap();
+            let page = to_bytes(handle(State(site.clone()), request).await.into_body(), 100_000).await.unwrap();
+            assert!(String::from_utf8_lossy(&page).contains(&format!("data-language=\"{expected}\"")));
+        }
+        assert_eq!(status(&site, "POST", &format!("/{TOKEN}/language"), "\"xx\"").await, 400);
+    }
+
+    #[test]
+    fn reads_settings_saved_before_languages_existed() {
+        let config: Config = serde_json::from_str(r#"{"token":"x","enabled":true}"#).unwrap();
+        assert!(config.enabled && config.language.is_none());
     }
 
     #[tokio::test]

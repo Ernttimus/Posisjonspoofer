@@ -1,5 +1,7 @@
 # Posisjonspoofer
 
+**Norsk** | [English](README.en.md)
+
 Windows-program som simulerer GPS-posisjonen på din egen iPhone eller Android-telefon via USB. Ingen jailbreak, root eller ekstra app på telefonen.
 
 **[Last ned Posisjonspoofer.zip](https://github.com/Ernttimus/Posisjonspoofer/releases/latest/download/Posisjonspoofer.zip)**
@@ -7,6 +9,7 @@ Windows-program som simulerer GPS-posisjonen på din egen iPhone eller Android-t
 - Velg sted i kart eller satellittbilde, søk etter et sted, eller lim inn koordinater eller en Google Maps-lenke
 - Bytt mellom telefonene når flere er koblet til
 - Styr programmet fra telefonen over Wi-Fi (av til du slår det på)
+- Engelsk og norsk. Programmet starter på engelsk. Trykk **Settings** nederst til høyre og velg **Norsk** for å bytte
 - Ekte GPS kommer tilbake når du trykker **Ekte GPS** eller lukker programmet
 
 ## Krav
@@ -33,7 +36,7 @@ Du trenger bare det som gjelder din telefon.
 ### 1. Installer
 
 1. Last ned zip-filen, høyreklikk på den og velg **Pakk ut alle**. Programmet må ikke startes inne fra zip-filen.
-2. Åpne `iPhone-posisjon.exe`. Mappen `android` må ligge ved siden av programmet.
+2. Åpne `Posisjonspoofer.exe`. Mappen `android` må ligge ved siden av programmet.
 3. Advarer Windows om ukjent utgiver, er det fordi filen ikke er signert. Velg **Mer info** → **Kjør likevel** hvis du lastet den ned herfra.
 
 ### 2. Gjør telefonen klar (bare første gang)
@@ -93,7 +96,7 @@ cargo test
 cargo build --release
 ```
 
-Programmet havner i `rust\target\release\iPhone-posisjon.exe`. For Android trenger du også mappen `android` fra zip-filen, eller `adb.exe` og de to `AdbWin*.dll`-filene fra Googles [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools).
+Programmet havner i `rust\target\release\Posisjonspoofer.exe`. For Android trenger du også mappen `android` fra zip-filen, eller `adb.exe` og de to `AdbWin*.dll`-filene fra Googles [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools).
 
 ## Personvern
 

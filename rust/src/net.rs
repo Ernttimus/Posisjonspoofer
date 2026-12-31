@@ -4,7 +4,7 @@ use std::{path::PathBuf, sync::LazyLock, time::Duration};
 
 use serde::Deserialize;
 
-const USER_AGENT: &str = "iphone-posisjon/2.0";
+const USER_AGENT: &str = concat!("posisjonspoofer/", env!("CARGO_PKG_VERSION"));
 const MAX_DOWNLOAD: u64 = 300 * 1024 * 1024;
 
 fn agent(seconds: u64) -> ureq::Agent {
@@ -16,6 +16,7 @@ fn agent(seconds: u64) -> ureq::Agent {
         .into()
 }
 
+/// Beholder det gamle navnet, så lenken til fjernkontrollen fortsatt virker.
 pub fn data_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("iPhone-posisjon")
 }
@@ -52,7 +53,7 @@ struct Hit {
 }
 
 /// Søk i OpenStreetMap. Treff nær kartutsnittet prioriteres.
-pub fn search(query: &str, near: (f64, f64)) -> Result<Vec<(String, f64, f64)>, String> {
+pub fn search(query: &str, near: (f64, f64), english: bool) -> Result<Vec<(String, f64, f64)>, String> {
     static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| agent(10));
     let (lat, lon) = near;
     let hits: Vec<Hit> = AGENT
@@ -60,7 +61,7 @@ pub fn search(query: &str, near: (f64, f64)) -> Result<Vec<(String, f64, f64)>, 
         .query("q", query)
         .query("format", "jsonv2")
         .query("limit", "10")
-        .query("accept-language", "nb,no,en")
+        .query("accept-language", if english { "en,nb,no" } else { "nb,no,en" })
         .query("viewbox", format!("{:.2},{:.2},{:.2},{:.2}", lon - 0.3, lat + 0.15, lon + 0.3, lat - 0.15))
         .call()
         .and_then(|mut response| response.body_mut().read_json())

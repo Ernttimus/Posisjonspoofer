@@ -1397,25 +1397,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "iphone-posisjon"
-version = "2.2.0"
-dependencies = [
- "axum",
- "getrandom 0.3.4",
- "idevice",
- "plist",
- "qrcode",
- "serde",
- "serde_json",
- "tao",
- "tokio",
- "ureq",
- "windows-sys 0.61.2",
- "winresource",
- "wry",
-]
-
-[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2170,6 +2151,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "82c39e020f2d8d361e91a434cfe26bc7c3e21ae54414379816d0110f3f7ca121"
 dependencies = [
  "plist",
+]
+
+[[package]]
+name = "posisjonspoofer"
+version = "2.3.0"
+dependencies = [
+ "axum",
+ "getrandom 0.3.4",
+ "idevice",
+ "plist",
+ "qrcode",
+ "serde",
+ "serde_json",
+ "tao",
+ "tokio",
+ "ureq",
+ "windows-sys 0.61.2",
+ "winresource",
+ "wry",
 ]
 
 [[package]]

@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{android, app::App, net};
 
-const LABEL: &str = "iphone-posisjon";
+const LABEL: &str = "posisjonspoofer";
 const KEEPALIVE: Duration = Duration::from_secs(5);
 const DEVICE_CHECK: Duration = Duration::from_secs(2);
 const CONNECT_ATTEMPTS: u32 = 3;

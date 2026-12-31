@@ -38,7 +38,7 @@ fn main() {
     let watch_app = app.clone();
     in_background(&runtime, move || phone::watch(watch_app));
     if let Err(error) = show_window(runtime, app, adb) {
-        alert(&format!("Programmet kunne ikke åpne vinduet. Mangler Microsoft Edge WebView2?\n\n{error}"));
+        alert(&format!("Programmet kunne ikke åpne vinduet. Mangler Microsoft Edge WebView2?\nCould not open the window. Is Microsoft Edge WebView2 missing?\n\n{error}"));
     }
 }
 
@@ -75,7 +75,7 @@ fn show_window(runtime: Runtime, app: App, adb: JoinHandle<bool>) -> Result<(), 
     let url = runtime.block_on(server::Server::new(app.clone()).start())?;
     let events = EventLoop::new();
     let window = WindowBuilder::new()
-        .with_title("iPhone-posisjon")
+        .with_title("Posisjonspoofer")
         .with_inner_size(LogicalSize::new(760.0, 720.0))
         .with_min_inner_size(LogicalSize::new(420.0, 480.0))
         .build(&events)?;
@@ -115,7 +115,7 @@ fn show_window(runtime: Runtime, app: App, adb: JoinHandle<bool>) -> Result<(), 
 fn alert(text: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
     let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (text, title) = (wide(text), wide("iPhone-posisjon"));
+    let (text, title) = (wide(text), wide("Posisjonspoofer"));
     // SAFETY: begge tekstene er nullterminerte og lever til kallet er ferdig
     unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONERROR) };
 }

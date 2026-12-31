@@ -8,7 +8,7 @@ const isWindow = document.body.classList.contains("window");
 L.Icon.Default.imagePath = "./";
 const map = L.map("map", {zoomControl: isWindow}).setView([59.9139, 10.7522], 13);
 map.attributionControl.setPrefix(false);
-const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap-bidragsytere"}).addTo(map);
+const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: tr("© OpenStreetMap-bidragsytere")}).addTo(map);
 const satellite = L.layerGroup([
   L.tileLayer(ESRI + "World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom: 19, attribution: "Esri, Vantor, Earthstar Geographics, GIS User Community"}),
   L.tileLayer(ESRI + "Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {maxZoom: 19}),
@@ -16,7 +16,7 @@ const satellite = L.layerGroup([
 let marker = null, picked = null, busy = false, online = false, first = true;
 
 function buttons() { $("set").disabled = !online || busy || !picked; $("reset").disabled = !online || busy; }
-function say(element, state, text) { element.className = state; element.textContent = text; }
+function say(element, state, text) { element.className = state; element.textContent = tr(text); }
 
 /* Listen vises allerede ved én telefon, så linjen ikke hopper når den neste dukker opp. */
 function phones(state) {
@@ -24,9 +24,9 @@ function phones(state) {
   list.hidden = !any;
   $("device").hidden = any;
   if (!any) return;
-  const key = JSON.stringify(state.phones);
+  const key = language + JSON.stringify(state.phones);
   if (list.dataset.key !== key) {
-    list.replaceChildren(...state.phones.map(([kind, text]) => new Option("● " + text, kind)));
+    list.replaceChildren(...state.phones.map(([kind, text]) => new Option(tr("● " + text), kind)));
     list.dataset.key = key;
   }
   list.disabled = busy || state.simulating;
@@ -69,7 +69,7 @@ async function refresh() {
     say($("device"), state.device[0], "● " + state.device[1]);
     phones(state);
     $("hint").hidden = !state.hint;
-    $("hint").textContent = state.hint || "";
+    $("hint").textContent = tr(state.hint || "");
     const on = state.simulating && state.device[0] !== "error";
     say($("sim"), on ? "active" : "", on ? "Simulering: på" : "Simulering: av");
     say($("status"), state.status[0], state.status[1]);
@@ -98,7 +98,7 @@ async function send(path, body) {
 
 function note(text) {
   const p = document.createElement("p");
-  p.textContent = text;
+  p.textContent = tr(text);
   $("hits").replaceChildren(p);
   $("hits").hidden = false;
 }
@@ -124,7 +124,7 @@ async function search() {
   note("Søker …");
   const center = map.getCenter().wrap();
   try {
-    const hits = await call("search?" + new URLSearchParams({q: text, lat: center.lat, lon: center.lng}));
+    const hits = await call("search?" + new URLSearchParams({q: text, lat: center.lat, lon: center.lng, language}));
     if (hits.length) show(hits, 16); else note("Ingen treff. Prøv et annet navn, eller legg til by.");
   } catch (error) { note(error.name === "Error" ? error.message : "Søket feilet. Prøv igjen."); }
   $("go").disabled = false;
@@ -141,7 +141,24 @@ $("reset").onclick = () => send("reset", {});
 $("view").onclick = () => {
   const on = map.hasLayer(satellite);
   map.removeLayer(on ? satellite : osm).addLayer(on ? osm : satellite);
-  $("view").textContent = on ? "Satellitt" : "Kart";
+  viewLabel();
+};
+function viewLabel() { $("view").textContent = tr(map.hasLayer(satellite) ? "Kart" : "Satellitt"); }
+
+$("language").value = language;
+$("gear").onclick = () => $("settings").showModal();
+$("done").onclick = () => $("settings").close();
+$("language").onchange = async () => {
+  const credit = tr("© OpenStreetMap-bidragsytere");
+  language = $("language").value;
+  if (map.hasLayer(osm)) map.attributionControl.removeAttribution(credit).addAttribution(tr("© OpenStreetMap-bidragsytere"));
+  osm.options.attribution = tr("© OpenStreetMap-bidragsytere");
+  $("hits").hidden = true;
+  translatePage();
+  viewLabel();
+  if (isWindow) { try { await call("language", language); } catch { /* Valget gjelder til programmet lukkes */ } }
+  else localStorage.setItem("language", language);
+  refresh();
 };
 
 if (isWindow) {
@@ -149,7 +166,7 @@ if (isWindow) {
     let result;
     try { result = await call("remote/on", {}); } catch (error) { result = {error: error.message}; }
     $("problem").hidden = !result.error;
-    $("problem").textContent = result.error || "";
+    $("problem").textContent = tr(result.error || "");
     $("on").hidden = $("off").hidden = !!result.error;
     if (!result.error) { $("qr").src = "qr.svg?" + Date.now(); $("link").value = result.url; }
     $("panel").showModal();
