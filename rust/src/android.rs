@@ -234,6 +234,11 @@ mod tests {
         assert!(is_phone(r"USB\VID_04E8&PID_6860\RF000"));
         assert!(!is_phone(r"USB\VID_04E8&PID_61F5\S000"), "Samsung-disk");
         assert!(!is_phone(r"USB\VID_05AC&PID_12A8\000"), "iPhone");
+    }
+
+    #[test]
+    #[ignore = "krever en PC med USB-enheter: cargo test -- --ignored"]
+    fn lists_usb_devices() {
         assert!(!usb_devices().is_empty());
     }
 
