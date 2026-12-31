@@ -1,0 +1,6 @@
+# Ferdige programmer og Googles adb deles ikke her
+*.exe
+*.zip
+*.7z
+/android/
+target/
