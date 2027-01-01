@@ -150,7 +150,7 @@ The program ends up in `rust\target\release\Posisjonspoofer.exe`. For Android yo
 
 ## Code signing policy
 
-The program is not signed yet. See the [Code signing policy](CODE_SIGNING_POLICY.md) for how signing will work and which services the program contacts.
+The program is not signed. See [Privacy](PRIVACY.md) for which services the program contacts, and what is sent.
 
 ## License
 

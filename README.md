@@ -149,7 +149,7 @@ Programmet havner i `rust\target\release\Posisjonspoofer.exe`. For Android treng
 
 ## Code signing policy
 
-Programmet er ikke signert ennå. Se [Code signing policy](CODE_SIGNING_POLICY.md) for hvordan signeringen skal foregå, og hvilke tjenester programmet kontakter.
+Programmet er ikke signert. Se [Privacy](PRIVACY.md) for hvilke tjenester programmet kontakter, og hva som sendes.
 
 ## Lisens
 
