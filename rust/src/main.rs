@@ -3,9 +3,12 @@
 
 mod android;
 mod app;
+mod drive;
 mod net;
 mod phone;
 mod server;
+mod signal;
+mod walk;
 
 use std::{path::Path, time::Duration};
 
@@ -13,7 +16,7 @@ use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoop},
-    window::WindowBuilder,
+    window::{Theme, WindowBuilder},
 };
 use tokio::{runtime::Runtime, sync::oneshot, task::JoinHandle, time::timeout};
 use wry::{NewWindowResponse, WebContext, WebViewBuilder};
@@ -76,13 +79,15 @@ fn show_window(runtime: Runtime, app: App, adb: JoinHandle<bool>) -> Result<(), 
     let events = EventLoop::new();
     let window = WindowBuilder::new()
         .with_title("Posisjonspoofer")
-        .with_inner_size(LogicalSize::new(760.0, 720.0))
+        .with_inner_size(LogicalSize::new(1180.0, 800.0))
+        .with_theme(Some(Theme::Dark))
         .with_min_inner_size(LogicalSize::new(420.0, 480.0))
         .build(&events)?;
     let mut context = WebContext::new(Some(net::data_dir().join("vindu")));
     let home = url.clone();
     let webview = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(&url)
+        .with_background_color((0x17, 0x19, 0x1c, 255))
         .with_navigation_handler(move |target| target.starts_with(&home))
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .build(&window)?;

@@ -4,6 +4,7 @@
 
 use std::{
     net::{Ipv4Addr, SocketAddr, UdpSocket},
+    path::PathBuf,
     pin::Pin,
     sync::{Arc, Mutex},
     time::Duration,
@@ -25,11 +26,19 @@ use crate::{
     net,
     phone::{Command, Kind},
 };
+use crate::{
+    drive::FASTEST,
+    signal::{RADIUS, Signal},
+    walk::{MINUTES, Trip, Walk},
+};
 
 const REMOTE_PORT: u16 = 8765;
 // Testbygg åpner aldri noe mot nettverket
 const REMOTE_BIND: Ipv4Addr = if cfg!(debug_assertions) { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
 const MAX_BODY: usize = 1000;
+/// Plass til 200 punkter.
+const MAX_WALK_BODY: usize = 20_000;
+const MAX_FAVORITES: usize = 100;
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
     img-src 'self' data: https://tile.openstreetmap.org https://server.arcgisonline.com; \
     connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -65,10 +74,35 @@ impl Config {
     }
 }
 
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct Favorite {
+    name: String,
+    lat: f64,
+    lon: f64,
+}
+
+impl Favorite {
+    fn check(mut self) -> Option<Self> {
+        self.name = self.name.trim().to_owned();
+        Point { lat: self.lat, lon: self.lon }.check()?;
+        (1..=60).contains(&self.name.chars().count()).then_some(self)
+    }
+}
+
+fn favorites_file() -> PathBuf {
+    net::data_dir().join("favoritter.json")
+}
+
+fn load_favorites(file: &PathBuf) -> Vec<Favorite> {
+    std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
 struct Shared {
     app: App,
     local_token: String,
     config: Mutex<Config>,
+    favorites: Mutex<Vec<Favorite>>,
+    favorites_file: PathBuf,
     listener: tokio::sync::Mutex<Option<JoinHandle<()>>>,
     last_search: tokio::sync::Mutex<Option<Instant>>,
 }
@@ -88,6 +122,8 @@ impl Server {
             app,
             local_token: net::random_token(),
             config: Mutex::new(Config::load()),
+            favorites: Mutex::new(load_favorites(&favorites_file())),
+            favorites_file: favorites_file(),
             listener: Default::default(),
             last_search: Default::default(),
         }))
@@ -130,6 +166,31 @@ impl Shared {
         self.config.lock().unwrap_or_else(|broken| broken.into_inner())
     }
 
+    fn favorites(&self) -> std::sync::MutexGuard<'_, Vec<Favorite>> {
+        self.favorites.lock().unwrap_or_else(|broken| broken.into_inner())
+    }
+
+    /// Endre favorittene, og behold de gamle hvis filen ikke kan lagres.
+    fn change_favorites(&self, change: impl FnOnce(&mut Vec<Favorite>)) -> Response {
+        let mut favorites = self.favorites();
+        let mut changed = favorites.clone();
+        change(&mut changed);
+        if changed.len() > MAX_FAVORITES {
+            return error(StatusCode::CONFLICT, "Du har 100 favoritter. Slett en først.");
+        }
+        let save = || {
+            let new = self.favorites_file.with_extension("ny");
+            std::fs::create_dir_all(self.favorites_file.parent()?).ok()?;
+            std::fs::write(&new, serde_json::to_vec(&changed).ok()?).ok()?;
+            std::fs::rename(new, &self.favorites_file).ok()
+        };
+        if save().is_none() {
+            return error(StatusCode::INTERNAL_SERVER_ERROR, "Kunne ikke lagre favoritten.");
+        }
+        *favorites = changed;
+        data(&*favorites)
+    }
+
     fn enabled(&self) -> bool {
         self.config().enabled
     }
@@ -162,13 +223,13 @@ impl Shared {
         json!({"enabled": on, "saved": saved, "url": on.then(|| self.remote_url())})
     }
 
-    async fn search(&self, query: String, near: (f64, f64), language: Language) -> Result<Vec<(String, f64, f64)>, String> {
-        // OpenStreetMap tillater ett søk i sekundet
+    /// Spør OpenStreetMap, som tillater ett oppslag i sekundet.
+    async fn ask_maps<T: Send + 'static>(&self, question: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
         let mut last = self.last_search.lock().await;
         if let Some(last) = *last {
             tokio::time::sleep_until(last + Duration::from_secs(1)).await;
         }
-        let result = tokio::task::spawn_blocking(move || net::search(&query, near, language == Language::En)).await;
+        let result = tokio::task::spawn_blocking(question).await;
         *last = Some(Instant::now());
         result.unwrap_or_else(|e| Err(e.to_string()))
     }
@@ -212,7 +273,43 @@ impl Point {
 }
 
 #[derive(Deserialize)]
+struct WalkOrder {
+    points: Vec<Point>,
+    /// Tiden fra start til slutt, én vei.
+    minutes: f64,
+    trip: Trip,
+    #[serde(default)]
+    closed: bool,
+}
+
+#[derive(Deserialize)]
+struct Pace {
+    minutes: f64,
+}
+
+/// Meter i sekundet.
+#[derive(Deserialize)]
+struct Steer {
+    north: f64,
+    east: f64,
+}
+
+#[derive(Deserialize)]
+struct SignalOrder {
+    signal: Signal,
+    radius: f64,
+}
+
+impl WalkOrder {
+    fn check(self) -> Option<Walk> {
+        let points = self.points.iter().map(Point::check).collect::<Option<Vec<_>>>()?;
+        Walk::new(points, self.minutes, self.trip, self.closed)
+    }
+}
+
+#[derive(Deserialize)]
 struct SearchQuery {
+    #[serde(default)]
     q: String,
     lat: f64,
     lon: f64,
@@ -240,7 +337,8 @@ async fn handle(State(site): State<Site>, request: Request) -> Response {
         return missing();
     }
     let route = route.to_owned();
-    let Ok(body) = to_bytes(request.into_body(), MAX_BODY).await else {
+    let limit = if route == "walk" { MAX_WALK_BODY } else { MAX_BODY };
+    let Ok(body) = to_bytes(request.into_body(), limit).await else {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "For mye data.");
     };
     let command = match route.as_str() {
@@ -248,12 +346,52 @@ async fn handle(State(site): State<Site>, request: Request) -> Response {
             Some(target) => Command::Set(shared.app.snapshot().kind, target),
             None => return error(StatusCode::BAD_REQUEST, "Ugyldig posisjon."),
         },
+        "walk" => match serde_json::from_slice::<WalkOrder>(&body).ok().and_then(WalkOrder::check) {
+            Some(walk) => Command::Walk(shared.app.snapshot().kind, walk),
+            None => return error(StatusCode::BAD_REQUEST, "Ugyldig rute. Legg til minst to stopp, og sjekk tiden eller farten."),
+        },
+        "pause" if shared.app.snapshot().walk.is_some() => Command::Pause,
+        "pause" => return error(StatusCode::CONFLICT, "Ingen rute er i gang."),
+        "pace" => match serde_json::from_slice::<Pace>(&body) {
+            Ok(Pace { minutes }) if !MINUTES.contains(&minutes) => return error(StatusCode::BAD_REQUEST, "Ugyldig fart."),
+            Ok(_) if shared.app.snapshot().walk.is_none() => return error(StatusCode::CONFLICT, "Ingen rute er i gang."),
+            Ok(Pace { minutes }) => Command::Pace(minutes),
+            Err(_) => return error(StatusCode::BAD_REQUEST, "Ugyldig fart."),
+        },
+        "steer" => {
+            return match serde_json::from_slice::<Steer>(&body) {
+                Ok(Steer { north, east }) if north.hypot(east) > FASTEST => error(StatusCode::BAD_REQUEST, "Ugyldig fart."),
+                Ok(Steer { north, east }) if shared.app.steer((north, east)) => data(json!({"ok": true})),
+                Ok(_) => error(StatusCode::CONFLICT, "Sett en posisjon før du bruker joysticken."),
+                Err(_) => error(StatusCode::BAD_REQUEST, "Ugyldig fart."),
+            };
+        }
+        "favorites/add" | "favorites/remove" => {
+            let Some(favorite) = serde_json::from_slice::<Favorite>(&body).ok().and_then(Favorite::check) else {
+                return error(StatusCode::BAD_REQUEST, "Skriv et navn på 1 til 60 tegn.");
+            };
+            return shared.change_favorites(|list| {
+                list.retain(|other| *other != favorite);
+                if route == "favorites/add" {
+                    list.push(favorite);
+                    list.sort_by_key(|favorite| favorite.name.to_lowercase());
+                }
+            });
+        }
         "reset" => Command::Reset,
         "device" => {
             return match serde_json::from_slice::<Kind>(&body) {
                 Ok(kind) if shared.app.choose(kind) => data(json!({"ok": true})),
                 Ok(_) => error(StatusCode::CONFLICT, "Trykk «Ekte GPS» før du bytter telefon."),
                 Err(_) => error(StatusCode::BAD_REQUEST, "Ukjent telefon."),
+            };
+        }
+        "signal" => {
+            return match serde_json::from_slice::<SignalOrder>(&body) {
+                Ok(order) if !RADIUS.contains(&order.radius) => error(StatusCode::BAD_REQUEST, "Ukjent signal."),
+                Ok(order) if shared.app.choose_signal(order.signal, order.radius) => data(json!({"ok": true})),
+                Ok(_) => error(StatusCode::CONFLICT, "iPhone kan ikke miste signalet."),
+                Err(_) => error(StatusCode::BAD_REQUEST, "Ukjent signal."),
             };
         }
         "language" if site.local => {
@@ -301,18 +439,30 @@ async fn get(site: &Site, route: &str, uri: &Uri) -> Option<Response> {
         "marker-icon-2x.png" => (PNG, include_bytes!("../web/marker-icon-2x.png")),
         "marker-shadow.png" => (PNG, include_bytes!("../web/marker-shadow.png")),
         "state" => return Some(data(site.shared.app.snapshot())),
+        "favorites" => return Some(data(&*site.shared.favorites())),
         "qr.svg" if site.local => {
             let code = qrcode::QrCode::new(site.shared.remote_url()).ok()?;
             let image = code.render::<qrcode::render::svg::Color>().min_dimensions(240, 240).build();
             return Some(reply(StatusCode::OK, "image/svg+xml", image));
         }
+        "street" => {
+            let place = Query::<SearchQuery>::try_from_uri(uri).ok().and_then(|Query(s)| Some((Point { lat: s.lat, lon: s.lon }.check()?, s.language)));
+            let Some((place, language)) = place else {
+                return Some(error(StatusCode::BAD_REQUEST, "Ugyldig posisjon."));
+            };
+            return Some(match site.shared.ask_maps(move || net::street(place, language == Some(Language::En))).await {
+                Ok(name) => data(name),
+                Err(_) => error(StatusCode::BAD_GATEWAY, "Søket feilet. Sjekk at PC-en har internett."),
+            });
+        }
         "search" => {
             let query = Query::<SearchQuery>::try_from_uri(uri).ok();
             let valid = query.and_then(|Query(s)| Some((s.q, Point { lat: s.lat, lon: s.lon }.check()?, s.language.unwrap_or(Language::Nb))));
-            let Some((text, near, language)) = valid else {
+            let Some((text, near, language)) = valid.filter(|(text, ..)| !text.is_empty()) else {
                 return Some(error(StatusCode::BAD_REQUEST, "Ugyldig søk."));
             };
-            return Some(match site.shared.search(text.chars().take(200).collect(), near, language).await {
+            let text: String = text.chars().take(200).collect();
+            return Some(match site.shared.ask_maps(move || net::search(&text, near, language == Language::En)).await {
                 Ok(hits) => data(hits),
                 Err(_) => error(StatusCode::BAD_GATEWAY, "Søket feilet. Sjekk at PC-en har internett."),
             });
@@ -334,6 +484,8 @@ mod tests {
             app,
             local_token: TOKEN.into(),
             config: Mutex::new(Config { token: TOKEN.into(), enabled, language: None }),
+            favorites: Default::default(),
+            favorites_file: std::env::temp_dir().join(format!("posisjonspoofer-test-{}", net::random_token())).join("favoritter.json"),
             listener: Default::default(),
             last_search: Default::default(),
         };
@@ -397,6 +549,100 @@ mod tests {
         }
         assert_eq!(status(&site, "POST", &set, &"x".repeat(1001)).await, 413);
         assert!(commands.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn starts_and_pauses_walks() {
+        let (site, mut commands) = site(true, false);
+        let (walk, pause) = (format!("/{TOKEN}/walk"), format!("/{TOKEN}/pause"));
+        let way = r#"[{"lat":59,"lon":10},{"lat":59.01,"lon":10}]"#;
+        let order = |points: &str, minutes: &str, trip: &str| format!(r#"{{"points":{points},"minutes":{minutes},"trip":"{trip}"}}"#);
+        for body in [order("[]", "5", "once"), order(way, "0", "once"), order(way, "5", "fly"), order(r#"[{"lat":59,"lon":10},{"lat":91,"lon":10}]"#, "5", "once")] {
+            assert_eq!(status(&site, "POST", &walk, &body).await, 400, "{body}");
+        }
+        assert_eq!(status(&site, "POST", &pause, "{}").await, 409, "ingen tur");
+        assert!(commands.try_recv().is_err());
+        assert_eq!(status(&site, "POST", &walk, &order(way, "5", "return")).await, 200);
+        let Ok(Command::Walk(Kind::Iphone, tour)) = commands.try_recv() else { panic!("ingen tur") };
+        site.shared.app.walking(&tour);
+        assert_eq!(status(&site, "POST", &pause, "{}").await, 200);
+        assert!(matches!(commands.try_recv(), Ok(Command::Pause)));
+        let longest = format!("[{}]", vec![r#"{"lat":-59.123456789012345,"lon":-170.12345678901234}"#; 200].join(","));
+        assert_eq!(status(&site, "POST", &walk, &order(&longest, "5", "once")).await, 400, "får plass, men er null meter lang");
+    }
+
+    #[tokio::test]
+    async fn steers_only_while_a_position_is_used() {
+        let (site, mut commands) = site(false, true);
+        let steer = format!("/{TOKEN}/steer");
+        assert_eq!(status(&site, "POST", &steer, r#"{"north":1,"east":0}"#).await, 409);
+        site.shared.app.active((59.0, 10.0));
+        for body in [r#"{"north":300,"east":0}"#, r#"{"north":1}"#, r#"{"north":1e999,"east":0}"#] {
+            assert_eq!(status(&site, "POST", &steer, body).await, 400, "{body}");
+        }
+        assert_eq!(site.shared.app.velocity(), None);
+        assert_eq!(status(&site, "POST", &steer, r#"{"north":1.5,"east":-2}"#).await, 200);
+        assert!(matches!(commands.try_recv(), Ok(Command::Steer)));
+        assert_eq!(site.shared.app.velocity(), Some((1.5, -2.0)));
+        assert_eq!(status(&site, "POST", &steer, r#"{"north":0,"east":0}"#).await, 200);
+        assert_eq!(site.shared.app.velocity(), None, "sluppet");
+    }
+
+    #[tokio::test]
+    async fn changes_pace_only_during_a_walk() {
+        let (site, mut commands) = site(true, false);
+        let pace = format!("/{TOKEN}/pace");
+        assert_eq!(status(&site, "POST", &pace, r#"{"minutes":5}"#).await, 409);
+        let walk = Walk::new(vec![(59.0, 10.0), (59.01, 10.0)], 5.0, Trip::Once, false).unwrap();
+        site.shared.app.walking(&walk);
+        assert_eq!(status(&site, "POST", &pace, r#"{"minutes":0}"#).await, 400);
+        assert_eq!(status(&site, "POST", &pace, r#"{"minutes":2.5}"#).await, 200);
+        assert!(matches!(commands.try_recv(), Ok(Command::Pace(minutes)) if minutes == 2.5));
+    }
+
+    #[tokio::test]
+    async fn saves_and_removes_favorites() {
+        let (site, _commands) = site(true, false);
+        let (add, remove) = (format!("/{TOKEN}/favorites/add"), format!("/{TOKEN}/favorites/remove"));
+        for name in ["Å hjem", " Jobb "] {
+            assert_eq!(status(&site, "POST", &add, &json!({"name": name, "lat": 59.5, "lon": 10.5}).to_string()).await, 200);
+        }
+        for body in [json!({"name": " ", "lat": 1, "lon": 1}), json!({"name": "x".repeat(61), "lat": 1, "lon": 1}), json!({"name": "x", "lat": 91, "lon": 1})] {
+            assert_eq!(status(&site, "POST", &add, &body.to_string()).await, 400);
+        }
+        let names = |list: Vec<Favorite>| list.into_iter().map(|favorite| favorite.name).collect::<Vec<_>>();
+        let file = &site.shared.favorites_file;
+        assert_eq!(names(load_favorites(file)), ["Jobb", "Å hjem"], "lagret på disk");
+        assert_eq!(status(&site, "POST", &remove, r#"{"name":"Jobb","lat":59.5,"lon":10.5}"#).await, 200);
+        assert_eq!(names(load_favorites(file)), ["Å hjem"]);
+        for number in 1..MAX_FAVORITES {
+            assert_eq!(status(&site, "POST", &add, &json!({"name": number.to_string(), "lat": 1, "lon": 1}).to_string()).await, 200);
+        }
+        assert_eq!(status(&site, "POST", &add, r#"{"name":"for mange","lat":1,"lon":1}"#).await, 409);
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn rejects_invalid_lookups() {
+        let (site, _commands) = site(true, false);
+        for path in ["street", "street?lat=91&lon=0", "street?lat=x&lon=0", "search?lat=59&lon=10", "search?q=&lat=59&lon=10"] {
+            assert_eq!(status(&site, "GET", &format!("/{TOKEN}/{path}"), "").await, 400, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn changes_the_signal_without_blocking_buttons() {
+        let (site, mut commands) = site(false, true);
+        let signal = format!("/{TOKEN}/signal");
+        assert_eq!(status(&site, "POST", &signal, r#"{"signal":"lost","radius":500}"#).await, 409, "iPhone");
+        for body in [r#"{"signal":"frozen","radius":500}"#, r#"{"signal":"jumpy","radius":1}"#, r#"{"signal":"jumpy"}"#] {
+            assert_eq!(status(&site, "POST", &signal, body).await, 400, "{body}");
+        }
+        assert!(commands.try_recv().is_err());
+        assert_eq!(status(&site, "POST", &signal, r#"{"signal":"jumpy","radius":2000}"#).await, 200);
+        assert!(matches!(commands.try_recv(), Ok(Command::Signal)));
+        let state = site.shared.app.snapshot();
+        assert_eq!((state.signal, state.radius, state.status.0), (Signal::Jumpy, 2000.0, "idle"));
     }
 
     #[tokio::test]

@@ -19,15 +19,24 @@ use idevice::{
 };
 use tokio::{
     sync::{mpsc, oneshot},
-    time::{sleep, timeout},
+    time::{Instant, sleep, timeout, timeout_at},
 };
 
 use serde::{Deserialize, Serialize};
 
-use crate::{android, app::App, net};
+use crate::{
+    android,
+    app::App,
+    drive::Drive,
+    net,
+    signal::{Fix, Receiver, Signal},
+    walk::Walk,
+};
 
 const LABEL: &str = "posisjonspoofer";
 const KEEPALIVE: Duration = Duration::from_secs(5);
+const STEP: Duration = Duration::from_secs(1);
+const STICK_STEP: Duration = Duration::from_millis(500);
 const DEVICE_CHECK: Duration = Duration::from_secs(2);
 const CONNECT_ATTEMPTS: u32 = 3;
 const DDI_BUILD: &str = "27C47";
@@ -50,6 +59,15 @@ pub enum Kind {
 
 pub enum Command {
     Set(Kind, Position),
+    Walk(Kind, Walk),
+    /// Ta pause i turen, eller fortsett.
+    Pause,
+    /// Ny tid fra start til slutt, i minutter.
+    Pace(f64),
+    /// Joysticken er flyttet.
+    Steer,
+    /// GPS-signalet er endret.
+    Signal,
     Reset,
     /// Koble til uten å endre posisjonen.
     Test(Kind, oneshot::Sender<Result<(), String>>),
@@ -298,11 +316,21 @@ enum Link<'a> {
 }
 
 impl Link<'_> {
-    async fn set(&mut self, target: Position) -> Result<(), Problem> {
-        match self {
-            Link::Iphone(location) => within(15, location.set(target.0, target.1)).await,
-            Link::Android(session) => session.set(target).await.map_err(Problem::User),
+    async fn set(&mut self, fix: Option<Fix>) -> Result<(), Problem> {
+        match (self, fix) {
+            (Link::Iphone(location), Some(Fix { place, .. })) => within(15, location.set(place.0, place.1)).await,
+            (Link::Iphone(_), None) => Ok(()),
+            (Link::Android(session), fix) => session.set(fix).await.map_err(Problem::User),
         }
+    }
+
+    /// Gi telefonen posisjonen, slik signalet er nå.
+    async fn update(&mut self, app: &App, receiver: &mut Receiver, goal: &Goal) -> Result<(), Problem> {
+        let state = app.snapshot();
+        let fix = receiver.receive(goal.position(), state.signal, state.radius, net::random_share);
+        self.set(fix).await?;
+        app.seen(fix);
+        Ok(())
     }
 
     async fn close(self) {
@@ -325,8 +353,48 @@ async fn connect_only(app: &App, kind: Kind) -> Result<(), Problem> {
     Ok(())
 }
 
-/// Hold posisjonen til vi får en annen beskjed. Gir tilbake kommandoen som avsluttet økten, om noen.
-async fn simulate(app: &App, kind: Kind, mut target: Position, commands: &mut mpsc::Receiver<Command>) -> Result<Option<Command>, Problem> {
+/// Det telefonen skal gjøre: stå stille, gå en tur eller følge joysticken.
+enum Goal {
+    Stay(Position),
+    Walk(Walk),
+    Drive(Drive),
+}
+
+impl Goal {
+    fn position(&self) -> Position {
+        match self {
+            Goal::Stay(target) => *target,
+            Goal::Walk(walk) => walk.position(),
+            Goal::Drive(drive) => drive.position(),
+        }
+    }
+
+    /// Hvor lenge det er til telefonen må få posisjonen på nytt.
+    fn wait(&self, kind: Kind, signal: Signal) -> Duration {
+        match self {
+            Goal::Drive(_) => STICK_STEP,
+            // Android kan fjerne testposisjonen når som helst. Da skal den raskt på plass igjen
+            _ if kind == Kind::Android => STEP,
+            _ if signal == Signal::Jumpy => STEP,
+            Goal::Walk(walk) if !walk.paused() => STEP,
+            _ => KEEPALIVE,
+        }
+    }
+
+    fn show(&mut self, app: &App) {
+        match self {
+            Goal::Stay(target) => app.active(*target),
+            Goal::Walk(walk) => {
+                walk.start_clock();
+                app.walking(walk);
+            }
+            Goal::Drive(drive) => app.driving(drive.position(), app.velocity().unwrap_or_default()),
+        }
+    }
+}
+
+/// Hold posisjonen, eller gå turen, til vi får en annen beskjed. Gir tilbake kommandoen som avsluttet økten, om noen.
+async fn simulate(app: &App, kind: Kind, mut goal: Goal, commands: &mut mpsc::Receiver<Command>) -> Result<Option<Command>, Problem> {
     let mut session;
     let mut link = match kind {
         Kind::Iphone => {
@@ -338,18 +406,65 @@ async fn simulate(app: &App, kind: Kind, mut target: Position, commands: &mut mp
             Link::Android(android::Session::open().await.map_err(Problem::User)?)
         }
     };
-    link.set(target).await?;
-    app.active(target);
+    let mut receiver = Receiver::new();
+    link.update(app, &mut receiver, &goal).await?;
+    goal.show(app);
+    let next = |goal: &Goal| Instant::now() + goal.wait(kind, app.snapshot().signal);
+    let mut due = next(&goal);
     let ending = loop {
-        match timeout(KEEPALIVE, commands.recv()).await {
-            Ok(Some(Command::Set(new_kind, new))) if new_kind == kind => {
-                link.set(new).await.map_err(lost)?;
-                target = new;
-                app.active(target);
+        let event = timeout_at(due, commands.recv()).await;
+        if let Ok(Some(Command::Steer)) = event {
+            // Kommer mange ganger i sekundet, så selve flyttingen følger klokken
+            if app.velocity().is_some() && !matches!(goal, Goal::Drive(_)) {
+                goal = Goal::Drive(Drive::from(goal.position()));
+                due = next(&goal);
+            }
+            continue;
+        }
+        match event {
+            Ok(Some(Command::Set(new_kind, target))) if new_kind == kind => goal = Goal::Stay(target),
+            Ok(Some(Command::Walk(new_kind, walk))) if new_kind == kind => goal = Goal::Walk(walk),
+            Ok(Some(Command::Pause)) => {
+                if let Goal::Walk(walk) = &mut goal {
+                    walk.toggle_pause();
+                }
+            }
+            Ok(Some(Command::Pace(minutes))) => {
+                if let Goal::Walk(walk) = &mut goal {
+                    walk.set_minutes(minutes);
+                }
+            }
+            Ok(Some(Command::Signal)) | Err(_) => {
+                let velocity = app.velocity();
+                match &mut goal {
+                    Goal::Walk(walk) => walk.advance(),
+                    Goal::Drive(drive) => drive.advance(velocity.unwrap_or_default()),
+                    Goal::Stay(_) => {}
+                }
+                link.update(app, &mut receiver, &goal).await.map_err(lost)?;
+                let arrived = match &goal {
+                    Goal::Walk(walk) => {
+                        app.walked(walk);
+                        walk.finished()
+                    }
+                    Goal::Drive(drive) => {
+                        app.driving(drive.position(), velocity.unwrap_or_default());
+                        velocity.is_none()
+                    }
+                    Goal::Stay(_) => false,
+                };
+                if arrived {
+                    goal = Goal::Stay(goal.position());
+                    goal.show(app);
+                }
+                due = next(&goal);
+                continue;
             }
             Ok(other) => break other,
-            Err(_) => link.set(target).await.map_err(lost)?,
         }
+        link.update(app, &mut receiver, &goal).await.map_err(lost)?;
+        goal.show(app);
+        due = next(&goal);
     };
     link.close().await;
     Ok(ending)
@@ -373,11 +488,16 @@ pub async fn worker(app: App, mut commands: mpsc::Receiver<Command>) {
             },
         };
         match command {
-            Command::Set(kind, target) => match simulate(&app, kind, target, &mut commands).await {
+            Command::Set(kind, target) => match simulate(&app, kind, Goal::Stay(target), &mut commands).await {
                 Ok(ending) => next = ending,
                 Err(problem) => app.failed(problem.text()),
             },
-            Command::Reset => app.idle("Ekte GPS er tilbake."),
+            Command::Walk(kind, walk) => match simulate(&app, kind, Goal::Walk(walk), &mut commands).await {
+                Ok(ending) => next = ending,
+                Err(problem) => app.failed(problem.text()),
+            },
+            Command::Signal | Command::Steer => {}
+            Command::Reset | Command::Pause | Command::Pace(_) => app.idle("Ekte GPS er tilbake."),
             Command::Test(kind, reply) => {
                 let _ = reply.send(connect_only(&app, kind).await.map_err(|p| format!("{} ({p:?})", p.text())));
             }

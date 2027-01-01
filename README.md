@@ -7,9 +7,13 @@ Windows-program som simulerer GPS-posisjonen på din egen iPhone eller Android-t
 **[Last ned Posisjonspoofer.zip](https://github.com/Ernttimus/Posisjonspoofer/releases/latest/download/Posisjonspoofer.zip)**
 
 - Velg sted i kart eller satellittbilde, søk etter et sted, eller lim inn koordinater eller en Google Maps-lenke
+- Planlegg en rute med flere stopp, og velg fart eller hvor lang tid den skal ta
+- Styr posisjonen med joystick eller piltastene
+- Lagre steder du bruker ofte, som favoritter
+- Simuler dårlig GPS: tilfeldige hopp i et område, feil sted, og bortfall på Android
 - Bytt mellom telefonene når flere er koblet til
 - Styr programmet fra telefonen over Wi-Fi (av til du slår det på)
-- Engelsk og norsk. Programmet starter på engelsk. Trykk **Settings** nederst til høyre og velg **Norsk** for å bytte
+- Engelsk og norsk. Programmet starter på engelsk. Trykk **Settings** øverst til høyre og velg **Norsk** for å bytte
 - Ekte GPS kommer tilbake når du trykker **Ekte GPS** eller lukker programmet
 
 ## Krav
@@ -62,16 +66,51 @@ Du trenger bare det som gjelder din telefon.
 
 ### 3. Sett posisjon
 
-1. Vent til telefonen vises i grønt nederst til venstre. Er flere telefoner koblet til, velger du i listen.
+1. Vent til telefonen vises i statuskortet. Er flere telefoner koblet til, velger du i listen.
 2. Finn stedet: trykk i kartet, søk, eller lim inn koordinater eller en Google Maps-lenke.
 3. Trykk **Sett posisjon**. La programmet være åpent og kabelen stå i.
 4. Trykk **Ekte GPS** når du er ferdig, eller lukk programmet.
 
+Trykk på stjernen for å lagre stedet som favoritt. Trykk på den igjen for å slette favoritten. Favorittene ligger på PC-en og vises også i fjernkontrollen.
+
 Programmet styrer én telefon om gangen. Trykk **Ekte GPS** før du bytter.
+
+### Lag en rute
+
+Fanen **Ruteplanlegger** har valgt sted øverst og ruten under.
+
+1. Finn et sted, og trykk **Legg til i rute**. Gjenta for hvert stopp. Går det fortere å tegne, trykk på blyanten og så rett i kartet.
+2. Trykk på et stopp i listen for å flytte det opp eller ned, eller fjerne det. Telefonen går i rett linje mellom stoppene, så legg til flere for å følge en vei.
+3. Skriv hvor mange minutter det skal ta, eller bytt til **km/t** og skriv farten. Knappene for gå, sykle og kjøre setter 5, 18 og 50 km/t. Du kan endre dette underveis.
+4. Velg **Én vei**, **Frem og tilbake** eller **Gjenta**, og trykk **Start rute**.
+
+Har ruten minst tre stopp, kan du trykke på kjeden. Da blir stoppene en lukket form: tre stopp gir en trekant, fire en firkant, og så videre. Tiden gjelder da én runde, og **Gjenta** går runde etter runde.
+
+Du kan ta pause underveis. Når ruten er ferdig, blir telefonen stående der til du trykker **Ekte GPS**. Skrittelleren på telefonen påvirkes ikke.
+
+### Styr med joystick
+
+1. Sett en posisjon først, og velg fanen **Joystick**.
+2. Skriv farten i km/t, eller velg gå, sykle eller kjøre.
+3. Dra spaken dit du vil, eller bruk piltastene på PC-en. Drar du spaken bare litt, går det saktere.
+
+Telefonen stopper når du slipper. Mister fjernkontrollen kontakten, stopper den etter to sekunder. Bruker du joysticken under en rute, avsluttes ruten.
+
+### Simuler dårlig GPS
+
+Velg i menyen **GPS** på kartet. Valget virker med en gang, også midt i en rute, og går tilbake til **god** når du trykker **Ekte GPS**.
+
+| Valg | Hva telefonen får | iPhone | Android |
+|---|---|---|---|
+| **Hopper** | Posisjonen hopper til tilfeldige steder i et område rundt det riktige stedet, hvert 2. til 4. sekund. Velg radius fra 100 m til 10 km i menyen **Område** | Ja | Ja, med usikkerhet på 50 m |
+| **Feil sted** | Posisjonen er 300–800 meter feil, i samme retning hele tiden | Ja | Ja, med usikkerhet på 500 m |
+| **Borte** | Ingen nye posisjoner | Nei | Ja |
+
+Den blå prikken i kartet viser hvor telefonen tror den er. Den er grå når telefonen ikke får noen posisjon. På Android kan apper fortsatt vise det siste stedet de kjente til.
 
 ### Styr fra telefonen (valgfritt)
 
-Trykk **Fjernkontroll**, og skann QR-koden med en telefon på samme Wi-Fi. PC-programmet må fortsatt være åpent, og telefonen som får ny posisjon, må være koblet til med USB.
+Trykk **Innstillinger → Fjernkontroll**, og skann QR-koden med en telefon på samme Wi-Fi. PC-programmet må fortsatt være åpent, og telefonen som får ny posisjon, må være koblet til med USB.
 
 ## Hvis noe ikke virker
 
@@ -104,7 +143,7 @@ Programmet havner i `rust\target\release\Posisjonspoofer.exe`. For Android treng
 
 ## Personvern
 
-- Stedssøk sendes til OpenStreetMap (Nominatim), og kartbilder hentes fra OpenStreetMap og Esri.
+- Stedssøk, og koordinatene til steder du velger i kartet (for å vise gatenavn), sendes til OpenStreetMap (Nominatim), og kartbilder hentes fra OpenStreetMap og Esri.
 - Når en iPhone klargjøres, hentes en utviklerpakke fra GitHub, og telefonens maskinvare-ID (ECID) sendes til Apple for godkjenning.
 - Fjernkontrollen bruker en hemmelig lenke på lokalnettet uten kryptering. Alle som har lenken og er på samme nettverk, kan styre posisjonen. Ikke bruk den på åpne nettverk.
 

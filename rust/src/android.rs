@@ -14,7 +14,7 @@ use tokio::{
     time::timeout,
 };
 
-use crate::phone::Position;
+use crate::signal::Fix;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const SERVER: &str = "127.0.0.1:5037";
@@ -26,16 +26,19 @@ static FAILED: AtomicBool = AtomicBool::new(false);
 const PHONES: [&str; 7] =
     ["VID_04E8&PID_68", "VID_18D1&PID_4E", "VID_2717&", "VID_2A70&", "VID_22D9&", "VID_22B8&", "VID_0FCE&"];
 
-/// Kjører på telefonen. Rydder opp selv når PC-en stopper, kabelen ryker eller det går 12 sekunder uten livstegn.
+/// Kjører på telefonen. En Galaxy S20 fjerner av og til testposisjonen av seg selv (ukjent årsak), så hver
+/// oppdatering sjekker at den er der, også når signalet er borte, og legger den inn igjen. Rydder opp selv når PC-en stopper, kabelen ryker eller det går 12 sekunder uten livstegn.
 const SCRIPT: &str = r#"L="cmd location providers"; C=com.android.shell
 [ "$(getprop ro.build.version.sdk)" -ge 31 ] || { echo GAMMEL; exit; }
 [ "$(cmd location is-location-enabled)" = true ] || { echo STED_AV; exit; }
 clean(){ trap "" HUP PIPE; for p in gps network fused; do $L remove-test-provider $p; done; appops set $C android:mock_location default; }
 trap clean EXIT; trap "exit 1" HUP INT TERM PIPE
 appops set $C android:mock_location allow || exit 1
-for p in gps network fused; do $L add-test-provider $p --supportsAltitude --supportsSpeed --supportsBearing && $L set-test-provider-enabled $p true || exit 1; done
+add(){ $L add-test-provider $1 --supportsAltitude --supportsSpeed --supportsBearing && $L set-test-provider-enabled $1 true; }
+put(){ if [ "$x" = - ]; then $L set-test-provider-enabled $1 true; else $L set-test-provider-location $1 --location $x --accuracy $a; fi; }
+for p in gps network fused; do add $p || exit 1; done
 echo KLAR
-while read -r -t 12 x; do for p in gps network fused; do $L set-test-provider-location $p --location $x --accuracy 5 || exit 1; done; echo OK; done"#;
+while read -r -t 12 x a; do for p in gps network fused; do put $p || { add $p && put $p; } || exit 1; done; echo OK; done"#;
 
 /// adb ligger i mappen «android» ved siden av programmet.
 fn adb() -> Option<PathBuf> {
@@ -161,6 +164,10 @@ pub async fn describe(serial: &str) -> Option<String> {
     Some(format!("{} (Android {version})", if name.is_empty() || name == "null" { model } else { name }))
 }
 
+fn line(fix: Option<Fix>) -> String {
+    fix.map_or_else(|| "-\n".into(), |Fix { place: (lat, lon), accuracy }| format!("{lat:.7},{lon:.7} {accuracy:.0}\n"))
+}
+
 pub struct Session {
     child: Child,
     input: ChildStdin,
@@ -197,8 +204,9 @@ impl Session {
         Some(line.trim().to_owned())
     }
 
-    pub async fn set(&mut self, (lat, lon): Position) -> Result<(), String> {
-        let sent = self.input.write_all(format!("{lat:.7},{lon:.7}\n").as_bytes()).await.is_ok();
+    /// Uten posisjon får telefonen bare et livstegn. Testposisjonen er fortsatt på, så ekte GPS slipper ikke til.
+    pub async fn set(&mut self, fix: Option<Fix>) -> Result<(), String> {
+        let sent = self.input.write_all(line(fix).as_bytes()).await.is_ok();
         if sent && self.answer().await.as_deref() == Some("OK") {
             return Ok(());
         }
@@ -227,6 +235,12 @@ mod tests {
         assert_eq!(text(true, false, false, true, false), "", "adb starter fortsatt");
         assert!(text(true, false, true, true, false).contains("USB-feilsøking"));
         assert_eq!(text(true, false, true, false, false), "");
+    }
+
+    #[test]
+    fn writes_what_the_script_reads() {
+        assert_eq!(line(Some(Fix { place: (59.5, -10.25), accuracy: 50.0 })), "59.5000000,-10.2500000 50\n");
+        assert_eq!(line(None), "-\n");
     }
 
     #[test]
